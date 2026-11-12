@@ -83,7 +83,7 @@ def compute_rate_map(spike_x, spike_y, occupancy_time, x_edges, y_edges, min_occ
     return rate_map, spike_hist
 
 
-EPOCH_APPETITIVE, EPOCH_CONSUMMATORY, EPOCH_FEEDING = range(3)
+EPOCH_SEARCH, EPOCH_RETRIEVAL, EPOCH_CONSUMPTION = range(3)
 
 
 def compute_epochs(reward_state, poke_left, poke_right, iti, frame_ms, gap_tolerance_s):
@@ -92,15 +92,15 @@ def compute_epochs(reward_state, poke_left, poke_right, iti, frame_ms, gap_toler
     the full event stream (not just tracked frames, so a transition isn't
     missed just because a frame got dropped for lacking position tracking):
 
-      appetitive   -> consummatory   on reward_state's False->True edge (the
+      search   -> retrieval   on reward_state's False->True edge (the
                       brief click/cue pulse marking the target found)
-      consummatory -> feeding        on the next poke_left/poke_right
+      retrieval -> consumption        on the next poke_left/poke_right
                       False->True edge
-      feeding      -> appetitive     on the next iti False->True edge, then
+      consumption      -> search     on the next iti False->True edge, then
                       pruned back wherever the animal wasn't actually near a
-                      poke (see _prune_feeding_gaps)
+                      poke (see _prune_consumption_gaps)
 
-    appetitive is both the default state and where the cycle returns to, so
+    search is both the default state and where the cycle returns to, so
     it covers the ITI and the search leading up to the next cue. reward_state
     itself is only true for about one frame (the cue pulse), not for the
     whole wait-for-poke window, so that window has to be tracked as an
@@ -113,49 +113,49 @@ def compute_epochs(reward_state, poke_left, poke_right, iti, frame_ms, gap_toler
 
     n = len(reward_state)
     epoch = np.empty(n, dtype=np.int8)
-    state = EPOCH_APPETITIVE
+    state = EPOCH_SEARCH
     prev_reward_state = prev_poke = prev_iti = False
     for i in range(n):
         rs, pk, it = reward_state[i], poke[i], iti[i]
-        if state == EPOCH_APPETITIVE and rs and not prev_reward_state:
-            state = EPOCH_CONSUMMATORY
-        elif state == EPOCH_CONSUMMATORY and pk and not prev_poke:
-            state = EPOCH_FEEDING
-        elif state == EPOCH_FEEDING and it and not prev_iti:
-            state = EPOCH_APPETITIVE
+        if state == EPOCH_SEARCH and rs and not prev_reward_state:
+            state = EPOCH_RETRIEVAL
+        elif state == EPOCH_RETRIEVAL and pk and not prev_poke:
+            state = EPOCH_CONSUMPTION
+        elif state == EPOCH_CONSUMPTION and it and not prev_iti:
+            state = EPOCH_SEARCH
         epoch[i] = state
         prev_reward_state, prev_poke, prev_iti = rs, pk, it
 
-    _prune_feeding_gaps(epoch, poke, frame_ms, gap_tolerance_s)
+    _prune_consumption_gaps(epoch, poke, frame_ms, gap_tolerance_s)
     return epoch
 
 
-def _prune_feeding_gaps(epoch, poke, frame_ms, tolerance_s):
+def _prune_consumption_gaps(epoch, poke, frame_ms, tolerance_s):
     """
-    Reclassifies, back to appetitive (in place), any part of a feeding run
+    Reclassifies, back to search (in place), any part of a consumption run
     that is more than `tolerance_s` away in time from the nearest poke pulse.
 
-    A feeding bout is usually a tight burst of poke pulses every ~100-300ms
+    A consumption bout is usually a tight burst of poke pulses every ~100-300ms
     (repeated licking) right at the reward port - but some bouts have long
     internal gaps, several seconds apart, where the animal has actually left
     the port and wandered elsewhere before poking again (confirmed against
     position data: those gaps line up with 1000px+ excursions across the
     arena, not a quick in-and-out). The original "first poke to ITI" window
-    pulled those excursions' positions into the feeding place field; this
+    pulled those excursions' positions into the consumption place field; this
     keeps only the time actually spent near a poke, splitting one long run
     into several short ones wherever a gap exceeds tolerance.
     """
     tolerance_ms = tolerance_s * 1000.0
-    is_feeding = epoch == EPOCH_FEEDING
-    if not is_feeding.any():
+    is_consumption = epoch == EPOCH_CONSUMPTION
+    if not is_consumption.any():
         return
 
-    diff = np.diff(is_feeding.astype(np.int8))
+    diff = np.diff(is_consumption.astype(np.int8))
     starts = np.where(diff == 1)[0] + 1
     ends = np.where(diff == -1)[0] + 1  # exclusive
-    if is_feeding[0]:
+    if is_consumption[0]:
         starts = np.r_[0, starts]
-    if is_feeding[-1]:
+    if is_consumption[-1]:
         ends = np.r_[ends, len(epoch)]
 
     for start, end in zip(starts, ends):
@@ -168,7 +168,7 @@ def _prune_feeding_gaps(epoch, poke, frame_ms, tolerance_s):
         nearest_gap = np.minimum(seg_t - poke_t[idx - 1], poke_t[idx] - seg_t)
         far_offsets = np.where(nearest_gap > tolerance_ms)[0]
         if far_offsets.size:
-            epoch[start + far_offsets] = EPOCH_APPETITIVE
+            epoch[start + far_offsets] = EPOCH_SEARCH
 
 
 def skaggs_si(rate_map_flat, p_i):

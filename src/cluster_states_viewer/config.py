@@ -1,7 +1,12 @@
 from pathlib import Path
 
-# Root directory containing all session data.
-DEFAULT_DATA_ROOT = Path('D:/data/cbm-odor')
+# Root directory containing all session data: <DEFAULT_BASE_DIR>/<experiment>/.
+# Both are editable in the GUI's data-source row; these are just the defaults.
+DEFAULT_BASE_DIR = Path('E:/')
+
+# Experiments selectable in the GUI - each a subdirectory of the base dir.
+EXPERIMENTS = ['cbm-odor', 'cbm-vision', 'cbm-multisensory', 'cbm-null']
+DEFAULT_EXPERIMENT = 'cbm-odor'
 
 # Subdirectories of the data root, mirrored by <animal>/<session>/.
 BONSAI_SUBDIR = 'bonsai'  # unused directly (no video needed here) - kept for parity
@@ -37,23 +42,23 @@ TRIAL_NUMBER_COLUMN = 'trial_number'
 # each cluster's spikes) into up to three independent place fields.
 FLIP_STATES = [0, 1, 2]
 
-# events.csv columns used to derive the behavioral epoch (appetitive /
-# consummatory / feeding) a frame falls in - see place_field.compute_epochs.
+# events.csv columns used to derive the behavioral epoch (search /
+# retrieval / consumption) a frame falls in - see place_field.compute_epochs.
 REWARD_STATE_COLUMN = 'reward_state'
 POKE_LEFT_COLUMN = 'poke_left'
 POKE_RIGHT_COLUMN = 'poke_right'
 ITI_COLUMN = 'iti'
 
 # Behavioral epochs to plot, in display order - index must match
-# place_field.EPOCH_APPETITIVE/EPOCH_CONSUMMATORY/EPOCH_FEEDING.
-EPOCHS = ['appetitive', 'consummatory', 'feeding']
+# place_field.EPOCH_SEARCH/EPOCH_RETRIEVAL/EPOCH_CONSUMPTION.
+EPOCHS = ['search', 'retrieval', 'consumption']
 
-# Any gap this long (seconds) or longer between poke pulses within a feeding
-# bout ends feeding at the earlier pulse - see
-# place_field.compute_epochs/_prune_feeding_gaps. The animal typically
-# re-pokes every ~100-300ms while actively feeding (licking); a longer gap
+# Any gap this long (seconds) or longer between poke pulses within a consumption
+# bout ends consumption at the earlier pulse - see
+# place_field.compute_epochs/_prune_consumption_gaps. The animal typically
+# re-pokes every ~100-300ms while actively consuming (licking); a longer gap
 # usually means it left the port and wandered elsewhere before poking again.
-FEEDING_GAP_TOLERANCE_S = 0.5
+CONSUMPTION_GAP_TOLERANCE_S = 0.5
 
 # Kilosort spike_times.npy sample rate (Hz), for converting samples -> ms.
 SAMPLING_RATE_HZ = 30000.0
@@ -91,6 +96,16 @@ MIN_OCCUPANCY_S = 0.1
 
 # Zoom factor for the display-only upsampled/smoothed rate map.
 UPSAMPLE_FACTOR = 8
+
+# Sniff-HMM states, from cbm-hmm's frame-by-frame export:
+# <data_root>/<HMM_SUBDIR>/<animal>/<session>/<HMM_FILE>, joined to
+# events.csv on HMM_FRAME_COLUMN. Frames with no state are left out of the
+# Behavioral State tab's HMM coloring (their spikes still count toward the rate).
+HMM_SUBDIR = 'hmm'
+HMM_FILE = 'sniff_hmm_3state.csv'
+HMM_FRAME_COLUMN = 'frame_idx'
+HMM_STATE_COLUMN = 'sniff_hmm_state'
+N_HMM_STATES = 3
 
 # colorcet colormap used for rate-map panels (see colorcet.com for the full
 # list of names, e.g. 'fire', 'bmy', 'kbc').

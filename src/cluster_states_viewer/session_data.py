@@ -30,13 +30,13 @@ class ClusterInfo:
     rate_map_upsampled: np.ndarray | None = None  # ...and its upsampled/smoothed version
     si: float = float('nan')                      # Skaggs SI (bits/spike), full-session rate map only
 
-    # filled in by place_field_worker.py, restricted to the appetitive epoch
+    # filled in by place_field_worker.py, restricted to the search epoch
     # only - the Flip State tab's top-row rate map/color-scale reference:
-    appetitive_rate_map: np.ndarray | None = None
-    appetitive_rate_map_upsampled: np.ndarray | None = None
+    search_rate_map: np.ndarray | None = None
+    search_rate_map_upsampled: np.ndarray | None = None
 
     # filled in by place_field_worker.py, one entry per config.FLIP_STATES
-    # value - restricted to the appetitive epoch (see ClusterSessionData):
+    # value - restricted to the search epoch (see ClusterSessionData):
     rate_maps: dict = field(default_factory=dict)             # state -> rate map (Hz)
     rate_maps_upsampled: dict = field(default_factory=dict)   # state -> upsampled rate map
 
@@ -45,6 +45,10 @@ class ClusterInfo:
     epoch_rate_maps_upsampled: dict = field(default_factory=dict)  # epoch idx -> upsampled rate map
     epoch_spike_x: dict = field(default_factory=dict)               # epoch idx -> spike x positions
     epoch_spike_y: dict = field(default_factory=dict)               # epoch idx -> spike y positions
+
+    # filled in by place_field_worker.py for the Behavioral State tab:
+    # 'raw'/'smoothed' -> (epoch-colored, HMM-colored or None) RGBA rate maps
+    behavior_maps: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -63,6 +67,8 @@ def discover_sessions(data_root: Path):
     hc_dir/ob_dir are None when that region has no kilosort output here."""
     sessions = []
     events_root = data_root / config.EVENTS_SUBDIR
+    if not events_root.is_dir():
+        return sessions
     for animal_dir in sorted(events_root.iterdir()):
         if not animal_dir.is_dir():
             continue
@@ -143,6 +149,26 @@ def load_region_clusters(region_dir: Path, region_key: str) -> list[ClusterInfo]
     return clusters
 
 
+def _load_hmm_states(events_path: Path, events: pd.DataFrame):
+    """Per-frame sniff-HMM state (-1 where the frame has none) for the
+    tracked frames in `events`, joined on frame_idx, plus a short status
+    string. Returns (None, reason) if the HMM export is missing.
+    events.csv lives at <data_root>/events/<animal>/<session>/, and the HMM
+    export at <data_root>/<HMM_SUBDIR>/<animal>/<session>/."""
+    sess_dir = events_path.parent
+    hmm_path = (sess_dir.parents[2] / config.HMM_SUBDIR / sess_dir.parent.name
+                / sess_dir.name / config.HMM_FILE)
+    if not hmm_path.exists():
+        return None, 'No sniff HMM file'
+    if config.HMM_FRAME_COLUMN not in events.columns:
+        return None, f'No {config.HMM_FRAME_COLUMN} in events.csv'
+    hmm = pd.read_csv(hmm_path, usecols=[config.HMM_FRAME_COLUMN, config.HMM_STATE_COLUMN])
+    lookup = hmm.drop_duplicates(config.HMM_FRAME_COLUMN).set_index(config.HMM_FRAME_COLUMN)[
+        config.HMM_STATE_COLUMN]
+    state = events[config.HMM_FRAME_COLUMN].map(lookup).fillna(-1).astype(int).to_numpy()
+    return state, ''
+
+
 def _has_phy_curation_file(region_dir: Path) -> bool:
     """cluster_info.tsv is only written once a session has been manually
     opened in phy - its absence means the region's cluster labels are
@@ -161,7 +187,7 @@ class ClusterSessionData:
         needed = {config.TIMESTAMP_COLUMN, x_col, y_col,
                   config.FLIP_STATE_COLUMN, config.TRIAL_NUMBER_COLUMN,
                   config.REWARD_STATE_COLUMN, config.POKE_LEFT_COLUMN,
-                  config.POKE_RIGHT_COLUMN, config.ITI_COLUMN}
+                  config.POKE_RIGHT_COLUMN, config.ITI_COLUMN, config.HMM_FRAME_COLUMN}
         events = pd.read_csv(events_path, usecols=lambda c: c in needed)
         # Epoch is computed on the full chronological event stream, before
         # the position-tracking dropna below, so a dropped-tracking frame
@@ -174,7 +200,7 @@ class ClusterSessionData:
             events[config.POKE_RIGHT_COLUMN].to_numpy(),
             events[config.ITI_COLUMN].to_numpy(),
             events[config.TIMESTAMP_COLUMN].to_numpy(),
-            config.FEEDING_GAP_TOLERANCE_S)
+            config.CONSUMPTION_GAP_TOLERANCE_S)
         events = events.dropna(subset=[config.TIMESTAMP_COLUMN, x_col, y_col])
 
         self.frame_ms = events[config.TIMESTAMP_COLUMN].to_numpy(dtype=float)
@@ -183,6 +209,7 @@ class ClusterSessionData:
         self.flip_state = events[config.FLIP_STATE_COLUMN].to_numpy()
         self.trial_number = events[config.TRIAL_NUMBER_COLUMN].to_numpy()
         self.epoch = events['_epoch'].to_numpy()
+        self.hmm_state, self.hmm_status = _load_hmm_states(events_path, events)
 
         # Bin edges tile the known fixed arena extent (not the tracked
         # positions' own min/max), so they're the same across every session
@@ -193,18 +220,18 @@ class ClusterSessionData:
             self.frame_ms, self.x, self.y, self.x_edges, self.y_edges)
         self.p_i = (self.occupancy_time / np.sum(self.occupancy_time)).flatten()
 
-        # The Flip State tab is scoped to the appetitive epoch only (search +
+        # The Flip State tab is scoped to the search epoch only (search +
         # ITI), so every flip-state's occupancy/duration/trial-count below is
-        # restricted to appetitive frames, not the whole session.
-        self.appetitive_mask = self.epoch == place_field.EPOCH_APPETITIVE
-        appetitive_mask = self.appetitive_mask
-        self.appetitive_occupancy_time = place_field.occupancy_from_positions(
-            self.x[appetitive_mask], self.y[appetitive_mask],
+        # restricted to search frames, not the whole session.
+        self.search_mask = self.epoch == place_field.EPOCH_SEARCH
+        search_mask = self.search_mask
+        self.search_occupancy_time = place_field.occupancy_from_positions(
+            self.x[search_mask], self.y[search_mask],
             self.x_edges, self.y_edges, self.time_per_frame_s)
 
         self.flip_state_stats: dict[int, GroupStats] = {}
         for state in config.FLIP_STATES:
-            mask = (self.flip_state == state) & appetitive_mask
+            mask = (self.flip_state == state) & search_mask
             occ = place_field.occupancy_from_positions(
                 self.x[mask], self.y[mask], self.x_edges, self.y_edges, self.time_per_frame_s)
             n_trials = int(np.unique(self.trial_number[mask]).size) if mask.any() else 0

@@ -1,14 +1,18 @@
-"""Matplotlib-backed displays for one cluster's place field, as two tabs:
+"""Matplotlib-backed displays for one cluster's place field, as three tabs:
 
-  PlaceFieldPlot       - scoped to the appetitive epoch only (search + ITI).
+  PlaceFieldPlot       - scoped to the search epoch only (search + ITI).
                          Top row: trajectory+spikes, occupancy, and rate map,
-                         all appetitive-only. Bottom row: one rate map per
-                         trial-flip state (0/1/2), also appetitive-only.
-  EpochPlaceFieldPlot  - one column per behavioral epoch (appetitive/
-                         consummatory/feeding): top row is that epoch's
+                         all search-only. Bottom row: one rate map per
+                         trial-flip state (0/1/2), also search-only.
+  EpochPlaceFieldPlot  - one column per behavioral epoch (search/
+                         retrieval/consumption): top row is that epoch's
                          trajectory+spike overlay, bottom row its rate map.
+  BehaviorStatePlot    - the whole-session rate map as rate/peak (gray),
+                         colored by task epoch, and colored by sniff-HMM
+                         state (columns); raw on the top row, smoothed and
+                         upsampled on the bottom (see behavior_map.py).
 
-Every rate map (both tabs) shares the whole-session rate map's color scale,
+Every rate map in the first two tabs shares the whole-session rate map's color scale,
 so they're directly comparable to each other even across tabs."""
 import colorcet as cc
 import numpy as np
@@ -19,7 +23,8 @@ from matplotlib.ticker import MultipleLocator
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from . import config
+
+from . import behavior_map, config
 
 # Fixed colorbar width/padding, used for every panel (real colorbar or not) -
 # see _colorbar/_reserve_colorbar_space.
@@ -51,7 +56,14 @@ def _style_axes(ax, col, fontsize):
     every column keeps its tick marks, just not the numbers - the y-axis
     label only appears in column 0, and the x-axis label only in column 1
     (all three panels share the same fixed arena bounds, so repeating the
-    numbers/labels on every column is redundant)."""
+    numbers/labels on every column is redundant).
+
+    Y is drawn increasing downward, as in the video frame and cbm-viewer:
+    positions are image pixels (y=0 is the top of the frame), so without
+    this every panel is mirrored top-to-bottom relative to the video -
+    flip_state 0's cue/targets (low y) would appear at the bottom."""
+    if not ax.yaxis_inverted():
+        ax.invert_yaxis()
     ax.xaxis.set_major_locator(MultipleLocator(config.TICK_SPACING_PX))
     ax.yaxis.set_major_locator(MultipleLocator(config.TICK_SPACING_PX))
     ax.tick_params(labelsize=fontsize - 1, labelleft=(col == 0), labelbottom=(col == 0))
@@ -71,9 +83,10 @@ def _draw_trajectory(ax, x, y, spike_x, spike_y, extent, fontsize, title, col):
     _reserve_colorbar_space(ax)
 
 
-def _draw_rate_map(fig, ax, rate_map_upsampled, extent, fontsize, title, vmin, vmax, col):
+def _draw_rate_map(fig, ax, rate_map_upsampled, extent, fontsize, title, vmin, vmax, col,
+                   interpolation='bilinear', cmap=None):
     im = ax.imshow(rate_map_upsampled, origin='lower', aspect='equal',
-                    cmap=cc.cm[config.RATE_MAP_CMAP], extent=extent, interpolation='bilinear',
+                    cmap=cmap or cc.cm[config.RATE_MAP_CMAP], extent=extent, interpolation=interpolation,
                     vmin=vmin, vmax=vmax)
     ax.set_title(title, fontsize=fontsize, pad=8)
     _style_axes(ax, col, fontsize)
@@ -134,26 +147,26 @@ class _PlaceFieldPlotBase(QWidget):
 
 
 class PlaceFieldPlot(_PlaceFieldPlotBase):
-    """Scoped to the appetitive epoch: top row is that epoch's pooled
+    """Scoped to the search epoch: top row is that epoch's pooled
     trajectory/occupancy/rate map, bottom row one rate map per flip state
-    (also appetitive-only - see ClusterSessionData/PlaceFieldWorker)."""
+    (also search-only - see ClusterSessionData/PlaceFieldWorker)."""
 
     def _draw_rows(self, fig, gs, session, cluster, extent, fontsize, vmin, vmax):
         ax0 = fig.add_subplot(gs[0, 0])
-        _draw_trajectory(ax0, session.x[session.appetitive_mask], session.y[session.appetitive_mask],
+        _draw_trajectory(ax0, session.x[session.search_mask], session.y[session.search_mask],
                           cluster.epoch_spike_x.get(0), cluster.epoch_spike_y.get(0),
-                          extent, fontsize, 'Trajectory & Spike Positions (Appetitive)', col=0)
+                          extent, fontsize, 'Trajectory & Spike Positions (Search)', col=0)
 
         ax1 = fig.add_subplot(gs[0, 1])
-        im1 = ax1.imshow(session.appetitive_occupancy_time.T, origin='lower', aspect='equal',
+        im1 = ax1.imshow(session.search_occupancy_time.T, origin='lower', aspect='equal',
                           cmap='viridis', extent=extent)
-        ax1.set_title('Occupancy Histogram (Appetitive)', fontsize=fontsize, pad=8)
+        ax1.set_title('Occupancy Histogram (Search)', fontsize=fontsize, pad=8)
         _style_axes(ax1, col=1, fontsize=fontsize)
         _colorbar(fig, ax1, im1, 'Seconds')
 
         ax2 = fig.add_subplot(gs[0, 2])
-        _draw_rate_map(fig, ax2, cluster.appetitive_rate_map_upsampled, extent, fontsize,
-                        'Appetitive Rate Map', vmin, vmax, col=2)
+        _draw_rate_map(fig, ax2, cluster.search_rate_map_upsampled, extent, fontsize,
+                        'Search Rate Map', vmin, vmax, col=2)
 
         for col, state in enumerate(config.FLIP_STATES):
             stats = session.flip_state_stats[state]
@@ -180,3 +193,48 @@ class EpochPlaceFieldPlot(_PlaceFieldPlotBase):
             _draw_rate_map(fig, ax_bottom, cluster.epoch_rate_maps_upsampled.get(col), extent, fontsize,
                             f'{epoch_name.capitalize()}\n{stats.duration_s:.1f}s, {stats.n_trials} trials',
                             vmin, vmax, col=col)
+
+
+class BehaviorStatePlot(_PlaceFieldPlotBase):
+    """Whole-session rate map, one column each in grayscale, colored by task
+    epoch, and colored by sniff-HMM state; top row the raw bins, bottom row
+    upsampled exactly as the other tabs. Every panel shares the other tabs'
+    Spikes/Sec scale; the grayscale map's brightness is exactly the colored
+    maps' brightness, so the colors read as the gray map tinted by state.
+    Only the grayscale column carries a colorbar."""
+
+    # (key, row label, imshow interpolation)
+    _ROWS = [('raw', 'Raw', 'nearest'), ('smoothed', 'Smoothed', 'bilinear')]
+
+    def _draw_rows(self, fig, gs, session, cluster, extent, fontsize, vmin, vmax):
+        columns = [
+            ('Task Epoch', behavior_map.EPOCH_COLORS, config.EPOCHS),
+            ('Sniff HMM', behavior_map.SNIFF3_COLORS, behavior_map.SNIFF3_LABELS),
+        ]
+        for row, (key, row_label, interp) in enumerate(self._ROWS):
+            rate = cluster.rate_map.T if key == 'raw' else cluster.rate_map_upsampled
+            ax = fig.add_subplot(gs[row, 0])
+            _draw_rate_map(fig, ax, rate, extent, fontsize, f'Rate Map\n{row_label}',
+                           vmin, vmax, col=0, interpolation=interp, cmap='gray')
+
+            for col, ((name, colors, labels), img) in enumerate(
+                    zip(columns, cluster.behavior_maps[key]), start=1):
+                ax = fig.add_subplot(gs[row, col])
+                ax.set_title(f'{name}\n{row_label}', fontsize=fontsize, pad=8)
+                if img is None:
+                    ax.text(0.5, 0.5, session.hmm_status.replace(' ', '\n', 1), ha='center',
+                            va='center', transform=ax.transAxes, color='gray', fontsize=fontsize)
+                    ax.set_xlim(extent[0], extent[1])
+                    ax.set_ylim(extent[2], extent[3])
+                    ax.set_aspect('equal', adjustable='box')
+                    _style_axes(ax, col, fontsize)
+                    _reserve_colorbar_space(ax)
+                    continue
+                ax.imshow(img, origin='lower', aspect='equal', extent=extent, interpolation=interp)
+                _style_axes(ax, col, fontsize)
+                _reserve_colorbar_space(ax)
+                if row == 0:
+                    # Mix key in the space right of the top-row panel (outside
+                    # its axes, so it doesn't change the grid's alignment).
+                    key_ax = ax.inset_axes([1.08, 0.55, 1.1, 0.45])
+                    behavior_map.mix_key(key_ax, colors, labels, fontsize=fontsize - 2)

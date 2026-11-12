@@ -4,7 +4,7 @@ Desktop viewer for cbm-odor sessions' spike-sorted clusters, split two
 different ways: by trial-flip state and by behavioral epoch. Loads a
 session's hippocampus (`hc-ks`) and olfactory-bulb (`ob-ks`) Kilosort/phy
 output, computes each cluster's place field split each way, and shows them
-in a sortable table with two plot tabs.
+in a sortable table with three plot tabs.
 
 This is a variant of `cluster-viewer` that skips the shuffle-null
 significance test (SSI) - though it still reports the Skaggs SI itself for
@@ -40,7 +40,7 @@ in `src/cluster_states_viewer/config.py`.
   row, or use the up/down arrow keys once a row is selected, to plot that
   cluster. SI is the Skaggs spatial information (bits/spike) of the
   full-session rate map only (no per-state SI, no significance test).
-- Two plot tabs, both built around the same top row (pooled across the
+- Three plot tabs. The first two are built around the same top row (pooled across the
   whole session, as in cluster-viewer): trajectory + spike-position
   overlay, occupancy histogram, and the full-session rate map (the same
   place field cluster-viewer shows). Each tab's bottom row splits that
@@ -48,15 +48,28 @@ in `src/cluster_states_viewer/config.py`.
   - **Flip State** tab: one rate map per `flip_state` value (0, 1, 2). A
     spike's state comes from its nearest tracked frame's `flip_state`
     (constant within a trial, so this is exact).
-  - **Epoch** tab: one rate map per behavioral epoch - **appetitive** (ITI
-    + search, until the reward cue), **consummatory** (cue until the
-    animal pokes a reward port), and **feeding** (poke until the next ITI
+  - **Task Epoch** tab: one rate map per behavioral epoch - **search** (ITI
+    + search, until the reward cue), **retrieval** (cue until the
+    animal pokes a reward port), and **consumption** (poke until the next ITI
     begins). A session's full event stream (reward_state/poke_left/
     poke_right/iti) is walked chronologically with a small state machine
     (see `place_field.compute_epochs`) to label every tracked frame, since
     `reward_state` itself is only true for about one frame (the cue pulse)
     rather than for the whole wait-for-poke window.
-  In both tabs, each group's own occupancy normalizes its rate map - bin
+  - **Behavioral State** tab: the full-session rate map (the same raw
+    and upsampled maps, on the same Spikes/Sec scale, as the other tabs),
+    plain and colored by the task epoch and the 3-state sniff-HMM state
+    that the cluster's spikes in each bin came from. This follows cbm-qc's
+    `2_color_maps.ipynb`, section 4. Each bin's brightness is its rate; its
+    hue mixes the states' colors as light in proportion to their spikes
+    there. Epochs are red/green/blue and HMM states yellow/cyan/magenta, so
+    a bin whose spikes came equally from all three states is white, and one
+    whose spikes came from a single state shows that state's color. The top
+    row shows the raw bins; the bottom row shows the upsampled maps. HMM
+    states come from
+    `<DATA_ROOT>/hmm/<animal>/<session>/sniff_hmm_3state.csv`, joined to
+    frames on `frame_idx`. If that file is missing, the HMM column says so.
+  In the first two tabs, each group's own occupancy normalizes its rate map - bin
   edges and the color scale (taken from the full-session map) are shared
   across every panel so they stay directly comparable. Each bottom-row
   subplot title includes that group's total tracked duration (seconds) and
