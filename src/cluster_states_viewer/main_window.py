@@ -12,7 +12,7 @@ from .place_field_worker import PlaceFieldWorker
 from .plot_widget import BehaviorStatePlot, EpochPlaceFieldPlot, PlaceFieldPlot
 from .session_data import ClusterSessionData, discover_sessions
 
-COLUMNS = ["Cluster", "Region", "Label", "Ch", "N Spikes", "SI"]
+COLUMNS = ["Cluster", "Region", "Label", "Ch", "N Spikes", "SI", "SSI"]
 
 
 class NumericTableWidgetItem(QTableWidgetItem):
@@ -225,6 +225,10 @@ class MainWindow(QMainWindow):
                 ch if ch is not None else -1, str(ch) if ch is not None else "-"))
             self.cluster_table.setItem(row, 4, NumericTableWidgetItem(cluster.n_spikes))
             self.cluster_table.setItem(row, 5, NumericTableWidgetItem(cluster.si, f"{cluster.si:.3f}"))
+            # NaN (no inventory row) sorts as -inf so it groups below real values
+            ssi = cluster.ssi
+            self.cluster_table.setItem(row, 6, NumericTableWidgetItem(
+                ssi if ssi == ssi else float('-inf'), f"{ssi:.2f}" if ssi == ssi else "-"))
 
         self.cluster_table.resizeColumnsToContents()
         self.cluster_table.setSortingEnabled(True)

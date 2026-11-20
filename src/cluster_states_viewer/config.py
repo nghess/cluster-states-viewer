@@ -107,6 +107,14 @@ HMM_FRAME_COLUMN = 'frame_idx'
 HMM_STATE_COLUMN = 'sniff_hmm_state'
 N_HMM_STATES = 3
 
+# Per-cluster metrics from the experiment's inventory directory:
+# <data_root>/<INVENTORY_SUBDIR>/<SSI_FILE>, one row per (mouse, session,
+# region, cluster). The '_search' suffix means the SSI was computed from the
+# search epoch alone. Missing file/row -> SSI shown as '-' in the table.
+INVENTORY_SUBDIR = 'inventory'
+SSI_FILE = 'spatial_info_search.csv'
+SSI_COLUMN = 'ssi'
+
 # colorcet colormap used for rate-map panels (see colorcet.com for the full
 # list of names, e.g. 'fire', 'bmy', 'kbc').
 RATE_MAP_CMAP = 'fire'

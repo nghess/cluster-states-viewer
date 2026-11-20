@@ -29,6 +29,7 @@ class ClusterInfo:
     rate_map: np.ndarray | None = None            # whole-session rate map (Hz)
     rate_map_upsampled: np.ndarray | None = None  # ...and its upsampled/smoothed version
     si: float = float('nan')                      # Skaggs SI (bits/spike), full-session rate map only
+    ssi: float = float('nan')                     # search-epoch SSI from the inventory CSV (NaN if absent)
 
     # filled in by place_field_worker.py, restricted to the search epoch
     # only - the Flip State tab's top-row rate map/color-scale reference:
@@ -169,6 +170,21 @@ def _load_hmm_states(events_path: Path, events: pd.DataFrame):
     return state, ''
 
 
+def _load_ssi_lookup(events_path: Path, animal: str, session: str) -> dict:
+    """(region, cluster_id) -> SSI for this session, from
+    <data_root>/<INVENTORY_SUBDIR>/<SSI_FILE>. Empty if the file is missing
+    (e.g. an experiment whose inventory hasn't been generated yet)."""
+    data_root = events_path.parent.parents[2]
+    path = data_root / config.INVENTORY_SUBDIR / config.SSI_FILE
+    if not path.exists():
+        return {}
+    df = pd.read_csv(path, usecols=['mouse', 'session', 'region', 'cluster', config.SSI_COLUMN],
+                     dtype={'mouse': str, 'session': str, 'region': str})
+    df = df[(df['mouse'] == animal) & (df['session'] == session)]
+    return {(r, int(c)): float(v) for r, c, v in
+            zip(df['region'], df['cluster'], df[config.SSI_COLUMN])}
+
+
 def _has_phy_curation_file(region_dir: Path) -> bool:
     """cluster_info.tsv is only written once a session has been manually
     opened in phy - its absence means the region's cluster labels are
@@ -259,3 +275,7 @@ class ClusterSessionData:
             self.clusters += load_region_clusters(region_dir, key)
             if not _has_phy_curation_file(region_dir):
                 self.uncurated_regions.append(key)
+
+        ssi_lookup = _load_ssi_lookup(events_path, animal, session)
+        for cluster in self.clusters:
+            cluster.ssi = ssi_lookup.get((cluster.region, cluster.cluster_id), float('nan'))
