@@ -45,17 +45,18 @@ in `src/cluster_states_viewer/config.py`.
   overlay, occupancy histogram, and the full-session rate map (the same
   place field cluster-viewer shows). Each tab's bottom row splits that
   place field a different way:
-  - **Flip State** tab: one rate map per `flip_state` value (0, 1, 2). A
-    spike's state comes from its nearest tracked frame's `flip_state`
-    (constant within a trial, so this is exact).
+  - **Flip State** tab: one rate map per `flip_state` value (0, 1, 2), from
+    active search only (search epoch, target set, ITI off), because ITI frames
+    still carry the previous trial's `flip_state`. A spike's state comes from
+    its nearest tracked frame's `flip_state`.
   - **Task Epoch** tab: one rate map per behavioral epoch - **search** (ITI
-    + search, until the reward cue), **retrieval** (cue until the
-    animal pokes a reward port), and **consumption** (poke until the next ITI
-    begins). A session's full event stream (reward_state/poke_left/
-    poke_right/iti) is walked chronologically with a small state machine
-    (see `place_field.compute_epochs`) to label every tracked frame, since
-    `reward_state` itself is only true for about one frame (the cue pulse)
-    rather than for the whole wait-for-poke window.
+    + search, until the target is found), **retrieval** (target found until
+    the animal pokes a reward port), and **consumption** (poke until the next
+    ITI begins, within 0.5 s of a poke). `place_field.compute_epochs` labels
+    every frame. It is a copy of `cbmcore.epochs.label_epochs`, kept here
+    because this viewer's environment may not have cbmcore, so change the two
+    together. A find with no recorded poke before the ITI is *unsplit* and
+    appears in no epoch's map.
   - **Behavioral State** tab: the full-session rate map (the same raw
     and upsampled maps, on the same Spikes/Sec scale, as the other tabs),
     plain and colored by the task epoch and the 3-state sniff-HMM state

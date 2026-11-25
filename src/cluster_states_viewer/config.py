@@ -44,7 +44,8 @@ FLIP_STATES = [0, 1, 2]
 
 # events.csv columns used to derive the behavioral epoch (search /
 # retrieval / consumption) a frame falls in - see place_field.compute_epochs.
-REWARD_STATE_COLUMN = 'reward_state'
+BONSAI_TS_COLUMN = 'bonsai_ts'
+TARGET_CELL_COLUMN = 'target_cell'
 POKE_LEFT_COLUMN = 'poke_left'
 POKE_RIGHT_COLUMN = 'poke_right'
 ITI_COLUMN = 'iti'
@@ -55,7 +56,7 @@ EPOCHS = ['search', 'retrieval', 'consumption']
 
 # Any gap this long (seconds) or longer between poke pulses within a consumption
 # bout ends consumption at the earlier pulse - see
-# place_field.compute_epochs/_prune_consumption_gaps. The animal typically
+# place_field.compute_epochs. The animal typically
 # re-pokes every ~100-300ms while actively consuming (licking); a longer gap
 # usually means it left the port and wandered elsewhere before poking again.
 CONSUMPTION_GAP_TOLERANCE_S = 0.5

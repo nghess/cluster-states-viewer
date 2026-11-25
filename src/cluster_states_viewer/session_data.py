@@ -202,21 +202,23 @@ class ClusterSessionData:
         x_col, y_col = f'{config.POSITION_POINT}_x', f'{config.POSITION_POINT}_y'
         needed = {config.TIMESTAMP_COLUMN, x_col, y_col,
                   config.FLIP_STATE_COLUMN, config.TRIAL_NUMBER_COLUMN,
-                  config.REWARD_STATE_COLUMN, config.POKE_LEFT_COLUMN,
+                  config.BONSAI_TS_COLUMN, config.TARGET_CELL_COLUMN, config.POKE_LEFT_COLUMN,
                   config.POKE_RIGHT_COLUMN, config.ITI_COLUMN, config.HMM_FRAME_COLUMN}
         events = pd.read_csv(events_path, usecols=lambda c: c in needed)
-        # Epoch is computed on the full chronological event stream, before
-        # the position-tracking dropna below, so a dropped-tracking frame
-        # can never hide a reward_state/poke/iti transition from the state
+        # Epoch is computed on the full event stream in Bonsai time order,
+        # before the position-tracking dropna below, so a dropped-tracking
+        # frame can never hide a target/poke/iti transition from the state
         # machine (see place_field.compute_epochs).
-        events = events.sort_values(config.TIMESTAMP_COLUMN)
-        events['_epoch'] = place_field.compute_epochs(
-            events[config.REWARD_STATE_COLUMN].to_numpy(),
-            events[config.POKE_LEFT_COLUMN].to_numpy(),
-            events[config.POKE_RIGHT_COLUMN].to_numpy(),
-            events[config.ITI_COLUMN].to_numpy(),
-            events[config.TIMESTAMP_COLUMN].to_numpy(),
+        ordered = events.sort_values(config.BONSAI_TS_COLUMN, kind='stable')
+        labels = place_field.compute_epochs(
+            ordered[config.BONSAI_TS_COLUMN].to_numpy(dtype=float),
+            ordered[config.TARGET_CELL_COLUMN].isna().to_numpy(),
+            (ordered[config.POKE_LEFT_COLUMN].isin([True, 'True']) |
+             ordered[config.POKE_RIGHT_COLUMN].isin([True, 'True'])).to_numpy(),
+            ordered[config.ITI_COLUMN].isin([True, 'True']).to_numpy(),
             config.CONSUMPTION_GAP_TOLERANCE_S)
+        events['_epoch'] = pd.Series(labels, index=ordered.index)
+        events = events.sort_values(config.TIMESTAMP_COLUMN)
         events = events.dropna(subset=[config.TIMESTAMP_COLUMN, x_col, y_col])
 
         self.frame_ms = events[config.TIMESTAMP_COLUMN].to_numpy(dtype=float)
@@ -225,6 +227,8 @@ class ClusterSessionData:
         self.flip_state = events[config.FLIP_STATE_COLUMN].to_numpy()
         self.trial_number = events[config.TRIAL_NUMBER_COLUMN].to_numpy()
         self.epoch = events['_epoch'].to_numpy()
+        target_set = events[config.TARGET_CELL_COLUMN].notna().to_numpy()
+        in_iti = events[config.ITI_COLUMN].isin([True, 'True']).to_numpy()
         self.hmm_state, self.hmm_status = _load_hmm_states(events_path, events)
 
         # Bin edges tile the known fixed arena extent (not the tracked
@@ -245,9 +249,12 @@ class ClusterSessionData:
             self.x[search_mask], self.y[search_mask],
             self.x_edges, self.y_edges, self.time_per_frame_s)
 
+        # The flip-state maps use active search only (target set, ITI off):
+        # ITI frames still carry the previous trial's flip_state.
+        self.active_search_mask = search_mask & target_set & ~in_iti
         self.flip_state_stats: dict[int, GroupStats] = {}
         for state in config.FLIP_STATES:
-            mask = (self.flip_state == state) & search_mask
+            mask = (self.flip_state == state) & self.active_search_mask
             occ = place_field.occupancy_from_positions(
                 self.x[mask], self.y[mask], self.x_edges, self.y_edges, self.time_per_frame_s)
             n_trials = int(np.unique(self.trial_number[mask]).size) if mask.any() else 0

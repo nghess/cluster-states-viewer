@@ -83,92 +83,62 @@ def compute_rate_map(spike_x, spike_y, occupancy_time, x_edges, y_edges, min_occ
     return rate_map, spike_hist
 
 
-EPOCH_SEARCH, EPOCH_RETRIEVAL, EPOCH_CONSUMPTION = range(3)
+EPOCH_SEARCH, EPOCH_RETRIEVAL, EPOCH_CONSUMPTION, EPOCH_UNSPLIT = range(4)
 
 
-def compute_epochs(reward_state, poke_left, poke_right, iti, frame_ms, gap_tolerance_s):
+def _onsets(flag):
+    """Indices where a boolean array turns True."""
+    return np.flatnonzero(flag[1:] & ~flag[:-1]) + 1
+
+
+def compute_epochs(bonsai_ms, no_target, poke, iti, gap_tolerance_s):
     """
-    Behavioral-epoch state machine, walked chronologically over every row of
-    the full event stream (not just tracked frames, so a transition isn't
-    missed just because a frame got dropped for lacking position tracking):
+    Epoch of every row of the full event stream, in Bonsai time order (not
+    just tracked frames, so a transition isn't missed because a frame got
+    dropped for lacking position tracking). A copy of cbmcore's
+    epochs.label_epochs, because this viewer's environment may not have
+    cbmcore; keep the two identical.
 
-      search   -> retrieval   on reward_state's False->True edge (the
-                      brief click/cue pulse marking the target found)
-      retrieval -> consumption        on the next poke_left/poke_right
-                      False->True edge
-      consumption      -> search     on the next iti False->True edge, then
-                      pruned back wherever the animal wasn't actually near a
-                      poke (see _prune_consumption_gaps)
+      search      -> retrieval    when target_cell goes blank (target found)
+      retrieval   -> consumption  on the next poke onset
+      consumption -> search       on the next ITI onset, keeping as consumption
+                                  only frames within gap_tolerance_s of a poke
 
-    search is both the default state and where the cycle returns to, so
-    it covers the ITI and the search leading up to the next cue. reward_state
-    itself is only true for about one frame (the cue pulse), not for the
-    whole wait-for-poke window, so that window has to be tracked as an
-    explicit state rather than read directly off the reward_state column.
+    search covers the ITI and the search leading up to the next find. A find
+    with no recorded poke before the next ITI is EPOCH_UNSPLIT and belongs to
+    no epoch: reward_state stays on after an unrecorded poke, so the earlier
+    version here, triggered on its rising edge, labelled the next search as
+    retrieval.
     """
-    reward_state = np.asarray(reward_state, dtype=bool)
-    poke = np.asarray(poke_left, dtype=bool) | np.asarray(poke_right, dtype=bool)
-    iti = np.asarray(iti, dtype=bool)
-    frame_ms = np.asarray(frame_ms, dtype=float)
+    ts = np.asarray(bonsai_ms, dtype=float) / 1000.0
+    no_target, poke, iti = (np.asarray(a, dtype=bool) for a in (no_target, poke, iti))
 
-    n = len(reward_state)
-    epoch = np.empty(n, dtype=np.int8)
-    state = EPOCH_SEARCH
-    prev_reward_state = prev_poke = prev_iti = False
-    for i in range(n):
-        rs, pk, it = reward_state[i], poke[i], iti[i]
-        if state == EPOCH_SEARCH and rs and not prev_reward_state:
-            state = EPOCH_RETRIEVAL
-        elif state == EPOCH_RETRIEVAL and pk and not prev_poke:
-            state = EPOCH_CONSUMPTION
-        elif state == EPOCH_CONSUMPTION and it and not prev_iti:
-            state = EPOCH_SEARCH
-        epoch[i] = state
-        prev_reward_state, prev_poke, prev_iti = rs, pk, it
+    marks = sorted([(i, 'found') for i in _onsets(no_target)] + [(i, 'poke') for i in _onsets(poke)] +
+                   [(i, 'iti') for i in _onsets(iti)])
+    epoch = np.full(len(ts), EPOCH_SEARCH, dtype=np.int8)
+    state, since = (EPOCH_RETRIEVAL if len(ts) and no_target[0] else EPOCH_SEARCH), 0
+    for i, kind in marks:
+        new = state
+        if state == EPOCH_SEARCH and kind == 'found':
+            new = EPOCH_RETRIEVAL
+        elif state == EPOCH_RETRIEVAL and kind == 'poke':
+            new = EPOCH_CONSUMPTION
+        elif state == EPOCH_RETRIEVAL and kind == 'iti':
+            state, new = EPOCH_UNSPLIT, EPOCH_SEARCH
+        elif state == EPOCH_CONSUMPTION and kind == 'iti':
+            new = EPOCH_SEARCH
+        if new != state or state == EPOCH_UNSPLIT:
+            epoch[since:i] = state
+            state, since = new, i
+    epoch[since:] = state
 
-    _prune_consumption_gaps(epoch, poke, frame_ms, gap_tolerance_s)
+    consumption = np.flatnonzero(epoch == EPOCH_CONSUMPTION)
+    poke_t = ts[poke]
+    if len(consumption) and len(poke_t):
+        k = np.clip(np.searchsorted(poke_t, ts[consumption]), 1, len(poke_t) - 1)
+        gap = np.minimum(np.abs(ts[consumption] - poke_t[k - 1]), np.abs(poke_t[k] - ts[consumption]))
+        epoch[consumption[gap > gap_tolerance_s]] = EPOCH_SEARCH
     return epoch
-
-
-def _prune_consumption_gaps(epoch, poke, frame_ms, tolerance_s):
-    """
-    Reclassifies, back to search (in place), any part of a consumption run
-    that is more than `tolerance_s` away in time from the nearest poke pulse.
-
-    A consumption bout is usually a tight burst of poke pulses every ~100-300ms
-    (repeated licking) right at the reward port - but some bouts have long
-    internal gaps, several seconds apart, where the animal has actually left
-    the port and wandered elsewhere before poking again (confirmed against
-    position data: those gaps line up with 1000px+ excursions across the
-    arena, not a quick in-and-out). The original "first poke to ITI" window
-    pulled those excursions' positions into the consumption place field; this
-    keeps only the time actually spent near a poke, splitting one long run
-    into several short ones wherever a gap exceeds tolerance.
-    """
-    tolerance_ms = tolerance_s * 1000.0
-    is_consumption = epoch == EPOCH_CONSUMPTION
-    if not is_consumption.any():
-        return
-
-    diff = np.diff(is_consumption.astype(np.int8))
-    starts = np.where(diff == 1)[0] + 1
-    ends = np.where(diff == -1)[0] + 1  # exclusive
-    if is_consumption[0]:
-        starts = np.r_[0, starts]
-    if is_consumption[-1]:
-        ends = np.r_[ends, len(epoch)]
-
-    for start, end in zip(starts, ends):
-        seg_poke = poke[start:end]
-        seg_t = frame_ms[start:end]
-        poke_t = seg_t[seg_poke]
-        if poke_t.size == 0:
-            continue
-        idx = np.clip(np.searchsorted(poke_t, seg_t), 1, len(poke_t) - 1)
-        nearest_gap = np.minimum(seg_t - poke_t[idx - 1], poke_t[idx] - seg_t)
-        far_offsets = np.where(nearest_gap > tolerance_ms)[0]
-        if far_offsets.size:
-            epoch[start + far_offsets] = EPOCH_SEARCH
 
 
 def skaggs_si(rate_map_flat, p_i):

@@ -63,8 +63,9 @@ class PlaceFieldWorker(QThread):
             cluster.search_rate_map_upsampled = place_field.upsample_rate_map(
                 search_rate_map, factor=config.UPSAMPLE_FACTOR)
 
+            active_mask = session.active_search_mask[frame_idx]  # no ITI: it carries the previous trial's state
             for state in config.FLIP_STATES:
-                mask = (spike_state == state) & search_mask
+                mask = (spike_state == state) & active_mask
                 stats = session.flip_state_stats[state]
                 rate_map, _ = place_field.compute_rate_map(
                     spike_x[mask], spike_y[mask], stats.occupancy_time,

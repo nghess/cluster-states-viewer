@@ -3,7 +3,8 @@
   PlaceFieldPlot       - scoped to the search epoch only (search + ITI).
                          Top row: trajectory+spikes, occupancy, and rate map,
                          all search-only. Bottom row: one rate map per
-                         trial-flip state (0/1/2), also search-only.
+                         trial-flip state (0/1/2), active search only
+                         (target set, ITI off).
   EpochPlaceFieldPlot  - one column per behavioral epoch (search/
                          retrieval/consumption): top row is that epoch's
                          trajectory+spike overlay, bottom row its rate map.
@@ -149,7 +150,7 @@ class _PlaceFieldPlotBase(QWidget):
 class PlaceFieldPlot(_PlaceFieldPlotBase):
     """Scoped to the search epoch: top row is that epoch's pooled
     trajectory/occupancy/rate map, bottom row one rate map per flip state
-    (also search-only - see ClusterSessionData/PlaceFieldWorker)."""
+    (active search only, no ITI - see ClusterSessionData/PlaceFieldWorker)."""
 
     def _draw_rows(self, fig, gs, session, cluster, extent, fontsize, vmin, vmax):
         ax0 = fig.add_subplot(gs[0, 0])
@@ -172,7 +173,7 @@ class PlaceFieldPlot(_PlaceFieldPlotBase):
             stats = session.flip_state_stats[state]
             ax = fig.add_subplot(gs[1, col])
             _draw_rate_map(fig, ax, cluster.rate_maps_upsampled.get(state), extent, fontsize,
-                            f'Flip State {state}\n{stats.duration_s:.1f}s, {stats.n_trials} trials',
+                            f'Flip State {state} (no ITI)\n{stats.duration_s:.1f}s, {stats.n_trials} trials',
                             vmin, vmax, col=col)
 
 
