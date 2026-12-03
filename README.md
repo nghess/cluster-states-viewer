@@ -68,7 +68,7 @@ in `src/cluster_states_viewer/config.py`.
     whose spikes came from a single state shows that state's color. The top
     row shows the raw bins; the bottom row shows the upsampled maps. HMM
     states come from
-    `<DATA_ROOT>/hmm/<animal>/<session>/sniff_hmm_3state.csv`, joined to
+    `<DATA_ROOT>/output/hmm/<animal>/<session>/sniff_hmm_3state.csv`, joined to
     frames on `frame_idx`. If that file is missing, the HMM column says so.
   In the first two tabs, each group's own occupancy normalizes its rate map - bin
   edges and the color scale (taken from the full-session map) are shared
@@ -91,5 +91,7 @@ in that same clock domain.
   bin count or a hand-set arena rectangle.
 - No cross-region or cross-session comparison views; one session's clusters
   at a time.
-- No SSI/significance test - see `cluster-viewer` for that.
+- No SSI/significance test of its own. The SSI column is read from cbm-ssi's
+  `<DATA_ROOT>/<region>-stats/<animal>/<session>/ssi.csv` (`config.SSI_COLUMN`:
+  search epoch, without the water ports).
 # cluster-states-viewer

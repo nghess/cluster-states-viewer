@@ -26,10 +26,10 @@ class ClusterInfo:
     spike_x: np.ndarray | None = None
     spike_y: np.ndarray | None = None
     spike_hist: np.ndarray | None = None      # raw spike-count histogram
-    rate_map: np.ndarray | None = None            # whole-session rate map (Hz)
+    rate_map: np.ndarray | None = None            # whole-session rate map (spikes/sec)
     rate_map_upsampled: np.ndarray | None = None  # ...and its upsampled/smoothed version
     si: float = float('nan')                      # Skaggs SI (bits/spike), full-session rate map only
-    ssi: float = float('nan')                     # search-epoch SSI from the inventory CSV (NaN if absent)
+    ssi: float = float('nan')                     # search-epoch SSI from cbm-ssi's ssi.csv (NaN if absent)
 
     # filled in by place_field_worker.py, restricted to the search epoch
     # only - the Flip State tab's top-row rate map/color-scale reference:
@@ -38,11 +38,11 @@ class ClusterInfo:
 
     # filled in by place_field_worker.py, one entry per config.FLIP_STATES
     # value - restricted to the search epoch (see ClusterSessionData):
-    rate_maps: dict = field(default_factory=dict)             # state -> rate map (Hz)
+    rate_maps: dict = field(default_factory=dict)             # state -> rate map (spikes/sec)
     rate_maps_upsampled: dict = field(default_factory=dict)   # state -> upsampled rate map
 
     # filled in by place_field_worker.py, one entry per config.EPOCHS index:
-    epoch_rate_maps: dict = field(default_factory=dict)            # epoch idx -> rate map (Hz)
+    epoch_rate_maps: dict = field(default_factory=dict)            # epoch idx -> rate map (spikes/sec)
     epoch_rate_maps_upsampled: dict = field(default_factory=dict)  # epoch idx -> upsampled rate map
     epoch_spike_x: dict = field(default_factory=dict)               # epoch idx -> spike x positions
     epoch_spike_y: dict = field(default_factory=dict)               # epoch idx -> spike y positions
@@ -171,18 +171,18 @@ def _load_hmm_states(events_path: Path, events: pd.DataFrame):
 
 
 def _load_ssi_lookup(events_path: Path, animal: str, session: str) -> dict:
-    """(region, cluster_id) -> SSI for this session, from
-    <data_root>/<INVENTORY_SUBDIR>/<SSI_FILE>. Empty if the file is missing
-    (e.g. an experiment whose inventory hasn't been generated yet)."""
+    """(region, cluster_id) -> (SSI, whole-session spike count) for this
+    session, from cbm-ssi's ssi.csv of each region. Regions without one
+    (e.g. a session that hasn't been scored yet) have no entries."""
     data_root = events_path.parent.parents[2]
-    path = data_root / config.INVENTORY_SUBDIR / config.SSI_FILE
-    if not path.exists():
-        return {}
-    df = pd.read_csv(path, usecols=['mouse', 'session', 'region', 'cluster', config.SSI_COLUMN],
-                     dtype={'mouse': str, 'session': str, 'region': str})
-    df = df[(df['mouse'] == animal) & (df['session'] == session)]
-    return {(r, int(c)): float(v) for r, c, v in
-            zip(df['region'], df['cluster'], df[config.SSI_COLUMN])}
+    lookup = {}
+    for region, _subdir, _label in config.REGIONS:
+        path = data_root / f'{region}{config.STATS_SUFFIX}' / animal / session / config.SSI_FILE
+        if path.exists():
+            df = pd.read_csv(path, usecols=['unit_id', 'n_spikes', config.SSI_COLUMN])
+            lookup.update({(region, int(u)): (float(v), int(n)) for u, v, n in
+                           zip(df['unit_id'], df[config.SSI_COLUMN], df['n_spikes'])})
+    return lookup
 
 
 def _has_phy_curation_file(region_dir: Path) -> bool:
@@ -285,4 +285,6 @@ class ClusterSessionData:
 
         ssi_lookup = _load_ssi_lookup(events_path, animal, session)
         for cluster in self.clusters:
-            cluster.ssi = ssi_lookup.get((cluster.region, cluster.cluster_id), float('nan'))
+            ssi, n_spikes = ssi_lookup.get((cluster.region, cluster.cluster_id), (float('nan'), None))
+            if n_spikes == cluster.n_spikes:  # else the file is from another spike sorting
+                cluster.ssi = ssi

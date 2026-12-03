@@ -70,7 +70,7 @@ def mix_states(counts, colors, brightness):
 def colored_rate_map(rate_yx, state_spikes, colors, vmax, upsample=1):
     """RGBA image (ny, nx, 4) of a rate map colored by state.
 
-    rate_yx       : (ny, nx) rate map (Hz), NaN where unvisited - the raw
+    rate_yx       : (ny, nx) rate map (spikes/sec), NaN where unvisited - the raw
                     map transposed, or place_field.upsample_rate_map's output
     state_spikes  : (n_states, ny_raw, nx_raw) raw spike counts per state
     upsample      : the factor rate_yx was upsampled by; the per-state

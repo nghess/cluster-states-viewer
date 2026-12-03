@@ -102,19 +102,20 @@ UPSAMPLE_FACTOR = 8
 # <data_root>/<HMM_SUBDIR>/<animal>/<session>/<HMM_FILE>, joined to
 # events.csv on HMM_FRAME_COLUMN. Frames with no state are left out of the
 # Behavioral State tab's HMM coloring (their spikes still count toward the rate).
-HMM_SUBDIR = 'hmm'
+HMM_SUBDIR = 'output/hmm'
 HMM_FILE = 'sniff_hmm_3state.csv'
 HMM_FRAME_COLUMN = 'frame_idx'
 HMM_STATE_COLUMN = 'sniff_hmm_state'
 N_HMM_STATES = 3
 
-# Per-cluster metrics from the experiment's inventory directory:
-# <data_root>/<INVENTORY_SUBDIR>/<SSI_FILE>, one row per (mouse, session,
-# region, cluster). The '_search' suffix means the SSI was computed from the
-# search epoch alone. Missing file/row -> SSI shown as '-' in the table.
-INVENTORY_SUBDIR = 'inventory'
-SSI_FILE = 'spatial_info_search.csv'
-SSI_COLUMN = 'ssi'
+# Per-cluster SSI from cbm-ssi's master tables (d:/code/cbm-ssi/ssi.py):
+# <data_root>/<region><STATS_SUFFIX>/<animal>/<session>/<SSI_FILE>, one row per
+# unit_id, search epoch only. '_noports' leaves out the water-port bins and
+# every frame with a port poked; 'ssi' includes them. Missing file/row, or a
+# spike count that has changed since -> SSI shown as '-' in the table.
+STATS_SUFFIX = '-stats'
+SSI_FILE = 'ssi.csv'
+SSI_COLUMN = 'ssi_noports'
 
 # colorcet colormap used for rate-map panels (see colorcet.com for the full
 # list of names, e.g. 'fire', 'bmy', 'kbc').

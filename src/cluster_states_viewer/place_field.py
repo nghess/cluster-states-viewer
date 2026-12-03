@@ -71,7 +71,7 @@ def occupancy_from_positions(x, y, x_edges, y_edges, time_per_frame_s):
 
 def compute_rate_map(spike_x, spike_y, occupancy_time, x_edges, y_edges, min_occupancy_s):
     """
-    Firing rate map (Hz): spike count per bin / occupancy time per bin.
+    Firing rate map (spikes/sec): spike count per bin / occupancy time per bin.
     Bins visited less than min_occupancy_s are set to NaN.
     """
     spike_hist, _, _ = np.histogram2d(spike_x, spike_y, bins=[x_edges, y_edges])
@@ -147,7 +147,7 @@ def skaggs_si(rate_map_flat, p_i):
 
         SI = sum_i  p_i * (r_i / r_mean) * log2(r_i / r_mean)
 
-    rate_map_flat : flattened rate map (Hz), NaN for unvisited bins
+    rate_map_flat : flattened rate map (spikes/sec), NaN for unvisited bins
     p_i : flattened occupancy probability per bin (same shape, sums to 1)
 
     Returns SI in bits/spike, or 0.0 if the mean rate is zero.
