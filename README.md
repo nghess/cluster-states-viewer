@@ -4,7 +4,7 @@ Desktop viewer for cbm-odor sessions' spike-sorted clusters, split two
 different ways: by trial-flip state and by behavioral epoch. Loads a
 session's hippocampus (`hc-ks`) and olfactory-bulb (`ob-ks`) Kilosort/phy
 output, computes each cluster's place field split each way, and shows them
-in a sortable table with three plot tabs.
+in a sortable table with four plot tabs.
 
 This is a variant of `cluster-viewer` that skips the shuffle-null
 significance test (SSI) - though it still reports the Skaggs SI itself for
@@ -40,7 +40,7 @@ in `src/cluster_states_viewer/config.py`.
   row, or use the up/down arrow keys once a row is selected, to plot that
   cluster. SI is the Skaggs spatial information (bits/spike) of the
   full-session rate map only (no per-state SI, no significance test).
-- Three plot tabs. The first two are built around the same top row (pooled across the
+- Four plot tabs. The first two are built around the same top row (pooled across the
   whole session, as in cluster-viewer): trajectory + spike-position
   overlay, occupancy histogram, and the full-session rate map (the same
   place field cluster-viewer shows). Each tab's bottom row splits that
@@ -70,6 +70,29 @@ in `src/cluster_states_viewer/config.py`.
     states come from
     `<DATA_ROOT>/output/hmm/<animal>/<session>/sniff_hmm_3state.csv`, joined to
     frames on `frame_idx`. If that file is missing, the HMM column says so.
+  - **Direction** tab: cbm-direction's +y and -y runs, the frames its
+    models are fit on (`cbmdir.data`'s model frames and `segments`). Columns
+    are all runs, +y runs and -y runs; the top row draws each run's nose
+    trajectory as its own line (+y red, -y blue, cbm-direction's colors),
+    without spike markers (each title gives the spike count), the bottom row
+    the rate maps. A run frame is
+    trial >= 1, search epoch, the body centroid moving >= 2 cm/s (smoothed
+    over 3 frames within stretches without a gap over 100 ms), the nose in
+    the place box, with a sniff rate from cbm-sniff's `sniff_params`, and
+    away from the water ports (nose outside either port's 129 px bin, no
+    port poked). +y is the centroid's vy > 0, however sideways; a run is an
+    unbroken stretch of one direction. There is no directionality criterion,
+    so every run frame is +y or -y and All Runs is exactly their union;
+    frames that fail the criteria above (about 40% of search time, mostly
+    slow movement at the arena's ends and the ports) are in no panel. `direction.py` copies this from
+    `cbmdir/data.py` (no cbmcore here), so change the two together; on
+    9005-x3 its frames, directions, run ids and per-direction spike counts
+    match cbmdir's exactly (Dec 15, 2026). A session without a sniff file
+    gets its runs without the sniff requirement, and says so. Spikes go to
+    their nearest timestamped frame, tracked or not, as in cbm-direction.
+    The rate maps use this viewer's bins, not cbm-direction's 129 px grid,
+    and share a scale of their own (the highest of the three), not the
+    whole-session map's, because the run frames leave out the ports.
   In the first two tabs, each group's own occupancy normalizes its rate map - bin
   edges and the color scale (taken from the full-session map) are shared
   across every panel so they stay directly comparable. Each bottom-row

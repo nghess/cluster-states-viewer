@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import config, place_field
+from . import config, direction, place_field
 
 
 @dataclass
@@ -47,6 +47,13 @@ class ClusterInfo:
     epoch_spike_x: dict = field(default_factory=dict)               # epoch idx -> spike x positions
     epoch_spike_y: dict = field(default_factory=dict)               # epoch idx -> spike y positions
 
+    # filled in by place_field_worker.py for the Direction tab, keyed by
+    # direction.PLUS (+y runs), direction.MINUS (-y runs) and 0 (both):
+    dir_spike_x: dict = field(default_factory=dict)              # key -> spike x positions on those runs
+    dir_spike_y: dict = field(default_factory=dict)              # key -> spike y positions
+    dir_rate_maps: dict = field(default_factory=dict)            # key -> rate map (spikes/sec)
+    dir_rate_maps_upsampled: dict = field(default_factory=dict)  # key -> upsampled rate map
+
     # filled in by place_field_worker.py for the Behavioral State tab:
     # 'raw'/'smoothed' -> (epoch-colored, HMM-colored or None) RGBA rate maps
     behavior_maps: dict = field(default_factory=dict)
@@ -60,6 +67,7 @@ class GroupStats:
     occupancy_time: np.ndarray  # seconds per spatial bin, same edges as the session
     duration_s: float           # total tracked time in this group
     n_trials: int                # distinct trial_number values in this group
+    n_runs: int = 0              # Direction tab only: number of runs in this group
 
 
 def discover_sessions(data_root: Path):
@@ -200,7 +208,8 @@ class ClusterSessionData:
         self.events_path = events_path
 
         x_col, y_col = f'{config.POSITION_POINT}_x', f'{config.POSITION_POINT}_y'
-        needed = {config.TIMESTAMP_COLUMN, x_col, y_col,
+        bx_col, by_col = f'{config.BODY_POINT}_x', f'{config.BODY_POINT}_y'
+        needed = {config.TIMESTAMP_COLUMN, x_col, y_col, bx_col, by_col,
                   config.FLIP_STATE_COLUMN, config.TRIAL_NUMBER_COLUMN,
                   config.BONSAI_TS_COLUMN, config.TARGET_CELL_COLUMN, config.POKE_LEFT_COLUMN,
                   config.POKE_RIGHT_COLUMN, config.ITI_COLUMN, config.HMM_FRAME_COLUMN}
@@ -218,8 +227,14 @@ class ClusterSessionData:
             ordered[config.ITI_COLUMN].isin([True, 'True']).to_numpy(),
             config.CONSUMPTION_GAP_TOLERANCE_S)
         events['_epoch'] = pd.Series(labels, index=ordered.index)
-        events = events.sort_values(config.TIMESTAMP_COLUMN)
-        events = events.dropna(subset=[config.TIMESTAMP_COLUMN, x_col, y_col])
+        events = events.dropna(subset=[config.TIMESTAMP_COLUMN])
+        events = events.sort_values(config.TIMESTAMP_COLUMN, kind='stable')
+        # The Direction tab's runs are labeled on every timestamped row, as
+        # cbm-direction does (cbmcore's load_events): the body's velocity and
+        # the frame gaps that break it come from the full table, before
+        # frames without a tracked nose are dropped below.
+        self._label_runs(events, x_col, y_col, bx_col, by_col)
+        events = events.dropna(subset=[x_col, y_col])
 
         self.frame_ms = events[config.TIMESTAMP_COLUMN].to_numpy(dtype=float)
         self.x = events[x_col].to_numpy(dtype=float)
@@ -270,6 +285,17 @@ class ClusterSessionData:
             self.epoch_stats[i] = GroupStats(
                 key=i, occupancy_time=occ, duration_s=float(occ.sum()), n_trials=n_trials)
 
+        # Direction tab: +y runs, -y runs and both (key 0), on run frames only.
+        self.direction_stats: dict[int, GroupStats] = {}
+        for key in (0, direction.PLUS, direction.MINUS):
+            mask = (self.run_direction != 0) if key == 0 else (self.run_direction == key)
+            occ = place_field.occupancy_from_positions(
+                self.run_x[mask], self.run_y[mask], self.x_edges, self.y_edges, self.time_per_frame_s)
+            n_trials = int(np.unique(self.run_trial[mask]).size) if mask.any() else 0
+            self.direction_stats[key] = GroupStats(
+                key=key, occupancy_time=occ, duration_s=float(occ.sum()), n_trials=n_trials,
+                n_runs=int(np.unique(self.run_id[mask]).size))
+
         # Region keys present but missing phy's manually-curated cluster_info.tsv
         # (labels for these come from Kilosort's automatic KSLabel only) -
         # surfaced as a flag in the UI.
@@ -288,3 +314,23 @@ class ClusterSessionData:
             ssi, n_spikes = ssi_lookup.get((cluster.region, cluster.cluster_id), (float('nan'), None))
             if n_spikes == cluster.n_spikes:  # else the file is from another spike sorting
                 cluster.ssi = ssi
+
+    def _label_runs(self, events: pd.DataFrame, x_col, y_col, bx_col, by_col):
+        """cbm-direction's +y / -y runs (direction.run_direction) on every
+        timestamped row of events (sorted by timestamp_ms), kept as the
+        run_* arrays: spikes are assigned to the nearest of these frames."""
+        t_ms = events[config.TIMESTAMP_COLUMN].to_numpy(dtype=float)
+        poke = (events[config.POKE_LEFT_COLUMN].isin([True, 'True']) |
+                events[config.POKE_RIGHT_COLUMN].isin([True, 'True'])).to_numpy()
+        sniff_path = direction.sniff_file(self.events_path.parent.parents[2], self.animal, self.session)
+        sniff_rate = None if sniff_path is None else direction.load_sniff_rate(sniff_path, t_ms)
+        self.sniff_status = '' if sniff_path is not None else 'no sniff file, so no sniff-rate requirement'
+        self.run_frame_ms = t_ms
+        self.run_x = events[x_col].to_numpy(dtype=float)
+        self.run_y = events[y_col].to_numpy(dtype=float)
+        self.run_trial = events[config.TRIAL_NUMBER_COLUMN].to_numpy(dtype=float)
+        self.run_direction = direction.run_direction(
+            t_ms, self.run_x, self.run_y,
+            events[bx_col].to_numpy(dtype=float), events[by_col].to_numpy(dtype=float),
+            self.run_trial, events['_epoch'].to_numpy() == place_field.EPOCH_SEARCH, poke, sniff_rate)
+        self.run_id = direction.run_ids(self.run_direction, t_ms)

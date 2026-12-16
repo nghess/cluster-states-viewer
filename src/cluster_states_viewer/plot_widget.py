@@ -8,16 +8,23 @@
   EpochPlaceFieldPlot  - one column per behavioral epoch (search/
                          retrieval/consumption): top row is that epoch's
                          trajectory+spike overlay, bottom row its rate map.
+  DirectionPlot        - cbm-direction's runs (search epoch, moving, no
+                         water ports): one column each for both directions,
+                         +y runs and -y runs; top row the runs' trajectories,
+                         bottom row the rate maps.
   BehaviorStatePlot    - the whole-session rate map as rate/peak (gray),
                          colored by task epoch, and colored by sniff-HMM
                          state (columns); raw on the top row, smoothed and
                          upsampled on the bottom (see behavior_map.py).
 
 Every rate map in the first two tabs shares the whole-session rate map's color scale,
-so they're directly comparable to each other even across tabs."""
+so they're directly comparable to each other even across tabs. The Direction
+tab's three maps share a scale of their own (their highest rate), since the
+run frames leave out the ports, where many units fire most."""
 import colorcet as cc
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.collections import LineCollection
 from matplotlib.figure import Figure
 from matplotlib.gridspec import GridSpec
 from matplotlib.ticker import MultipleLocator
@@ -25,7 +32,7 @@ from mpl_toolkits.axes_grid1 import make_axes_locatable
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 
-from . import behavior_map, config
+from . import behavior_map, config, direction
 
 # Fixed colorbar width/padding, used for every panel (real colorbar or not) -
 # see _colorbar/_reserve_colorbar_space.
@@ -194,6 +201,55 @@ class EpochPlaceFieldPlot(_PlaceFieldPlotBase):
             _draw_rate_map(fig, ax_bottom, cluster.epoch_rate_maps_upsampled.get(col), extent, fontsize,
                             f'{epoch_name.capitalize()}\n{stats.duration_s:.1f}s, {stats.n_trials} trials',
                             vmin, vmax, col=col)
+
+
+def _run_lines(ax, x, y, run_id, mask, color_of):
+    """Each run (the frames of one run_id within mask) as its own line, drawn
+    in time order (run ids count up through the session), so where runs of
+    both directions cross, the later one is on top. color_of maps a run's
+    first frame index to its color."""
+    idx = np.flatnonzero(mask)
+    starts = np.r_[0, np.flatnonzero(np.diff(run_id[idx]) != 0) + 1]
+    runs = np.split(idx, starts[1:])
+    lines = LineCollection([np.column_stack([x[r], y[r]]) for r in runs],
+                           colors=[color_of(r[0]) for r in runs], linewidths=0.6)
+    ax.add_collection(lines)
+
+
+class DirectionPlot(_PlaceFieldPlotBase):
+    """cbm-direction's +y and -y runs (direction.py): columns are both
+    directions, +y runs and -y runs. Top row: the runs' nose trajectories
+    (one line per run, colored by direction), without spike markers; bottom
+    row: the rate maps, on a scale shared by the three."""
+
+    _COLUMNS = [(0, 'All Runs'), (direction.PLUS, '+y Runs'), (direction.MINUS, '-y Runs')]
+    _COLORS = {direction.PLUS: config.PLUS_Y_COLOR, direction.MINUS: config.MINUS_Y_COLOR}
+
+    def _draw_rows(self, fig, gs, session, cluster, extent, fontsize, vmin, vmax):
+        maps = [cluster.dir_rate_maps_upsampled.get(key) for key, _ in self._COLUMNS]
+        finite = [m[np.isfinite(m)] for m in maps if m is not None]
+        peak = max((float(v.max()) for v in finite if v.size), default=0.0)
+        vmax = peak if peak > 0 else 1.0
+        for col, (key, name) in enumerate(self._COLUMNS):
+            stats = session.direction_stats[key]
+            n_spikes = len(cluster.dir_spike_x.get(key, []))
+
+            ax = fig.add_subplot(gs[0, col])
+            mask = (session.run_direction != 0) if key == 0 else (session.run_direction == key)
+            _run_lines(ax, session.run_x, session.run_y, session.run_id, mask,
+                       lambda i: self._COLORS[int(session.run_direction[i])])
+            ax.set_xlim(extent[0], extent[1])
+            ax.set_ylim(extent[2], extent[3])
+            ax.set_aspect('equal', adjustable='box')
+            note = f'\n({session.sniff_status})' if key == 0 and session.sniff_status else ''
+            ax.set_title(f'{name}: Trajectories\n{stats.n_runs} runs, {n_spikes} spikes{note}',
+                         fontsize=fontsize, pad=8)
+            _style_axes(ax, col, fontsize)
+            _reserve_colorbar_space(ax)
+
+            ax = fig.add_subplot(gs[1, col])
+            _draw_rate_map(fig, ax, maps[col], extent, fontsize,
+                           f'{name}\n{stats.duration_s:.1f}s, {stats.n_trials} trials', 0.0, vmax, col=col)
 
 
 class BehaviorStatePlot(_PlaceFieldPlotBase):

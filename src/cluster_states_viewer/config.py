@@ -27,6 +27,11 @@ EVENTS_GLOB = 'events.csv'
 # bonsai_centroid (that one's for cbm-viewer's video overlay instead).
 POSITION_POINT = 'nose'
 
+# events.csv column prefix of the point whose velocity gives the direction of
+# travel on the Direction tab (cbm-direction's BODY): the body centroid, since
+# the nose scans from side to side while the body moves.
+BODY_POINT = 'centroid'
+
 # events.csv column holding position timestamps, in the *ephys* clock -
 # not 'bonsai_ts' (Bonsai's wall clock). spike_times.npy is recorded on the
 # ephys/Kilosort sample clock, so alignment must go through this column.
@@ -126,6 +131,11 @@ TRAJECTORY_COLOR = 'C0'
 TRAJECTORY_MARKER_ALPHA = 0.1
 SPIKE_COLOR = 'red'
 SPIKE_MARKER_ALPHA = TRAJECTORY_MARKER_ALPHA  # matches the trajectory markers
+
+# Direction tab: cbm-direction's run colors (cbmdir.plots PLUS_COLOR /
+# MINUS_COLOR). Its trajectory panels draw no spike markers.
+PLUS_Y_COLOR = '#C44E52'   # runs toward the high-y end (+y)
+MINUS_Y_COLOR = '#4C72B0'  # runs toward the low-y end (-y)
 
 # Spacing (pixels) between tick marks on every spatial Head-X/Head-Y panel -
 # kept equal on both axes so distances read the same regardless of which

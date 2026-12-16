@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 
 from . import config
 from .place_field_worker import PlaceFieldWorker
-from .plot_widget import BehaviorStatePlot, EpochPlaceFieldPlot, PlaceFieldPlot
+from .plot_widget import BehaviorStatePlot, DirectionPlot, EpochPlaceFieldPlot, PlaceFieldPlot
 from .session_data import ClusterSessionData, discover_sessions
 
 COLUMNS = ["Cluster", "Region", "Label", "Ch", "N Spikes", "SI", "SSI"]
@@ -106,6 +106,8 @@ class MainWindow(QMainWindow):
         self.behavior_plot = BehaviorStatePlot()
         self.plot_tabs.addTab(self.epoch_plot, "Task Epoch")
         self.plot_tabs.addTab(self.behavior_plot, "Behavioral State")
+        self.direction_plot = DirectionPlot()
+        self.plot_tabs.addTab(self.direction_plot, "Direction")
         splitter.addWidget(self.plot_tabs)
 
         self.cluster_table = QTableWidget(0, len(COLUMNS))
@@ -174,6 +176,7 @@ class MainWindow(QMainWindow):
         self.flip_state_plot.set_cluster(None, None)
         self.epoch_plot.set_cluster(None, None)
         self.behavior_plot.set_cluster(None, None)
+        self.direction_plot.set_cluster(None, None)
         self.status_label.setStyleSheet("")
         self.status_label.setText("Loading session...")
         # let the label paint before the (synchronous) session load below
@@ -244,3 +247,4 @@ class MainWindow(QMainWindow):
             self.flip_state_plot.set_cluster(self.session, cluster, title=title)
             self.epoch_plot.set_cluster(self.session, cluster, title=title)
             self.behavior_plot.set_cluster(self.session, cluster, title=title)
+            self.direction_plot.set_cluster(self.session, cluster, title=title)

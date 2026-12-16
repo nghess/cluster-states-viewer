@@ -4,7 +4,7 @@ background thread, so a session with many clusters doesn't freeze the UI.
 For each cluster this computes one pooled (all flip states/epochs)
 trajectory/spike-count histogram for the top-row panels, plus one rate map
 per trial-flip state and one rate map per behavioral epoch for the two
-tabs' bottom rows, and the Behavioral State tab's rate maps colored by
+tabs' bottom rows, the Direction tab's +y / -y run maps, and the Behavioral State tab's rate maps colored by
 epoch / sniff-HMM state (behavior_map.py). A spike's flip state/epoch is looked up from its nearest
 tracked frame's flip_state/epoch (flip_state is constant within a trial, so
 that lookup is exact; epoch can change within a trial, but a spike's
@@ -12,7 +12,7 @@ that lookup is exact; epoch can change within a trial, but a spike's
 import numpy as np
 from PySide6.QtCore import QThread, Signal
 
-from . import behavior_map, config, place_field
+from . import behavior_map, config, direction, place_field
 from .session_data import ClusterSessionData
 
 
@@ -86,6 +86,8 @@ class PlaceFieldWorker(QThread):
                 cluster.epoch_rate_maps_upsampled[epoch_idx] = place_field.upsample_rate_map(
                     rate_map, factor=config.UPSAMPLE_FACTOR)
 
+            _direction_maps(cluster, session)
+
             cluster.behavior_maps = _behavior_maps(cluster, session, spike_x, spike_y, spike_epoch,
                                                    None if session.hmm_state is None
                                                    else session.hmm_state[frame_idx])
@@ -93,6 +95,27 @@ class PlaceFieldWorker(QThread):
             self.progress.emit(i + 1, total)
 
         self.finished_ok.emit(clusters)
+
+
+def _direction_maps(cluster, session):
+    """The Direction tab's spikes and rate maps: +y runs, -y runs and both
+    (key 0). Spikes go to their nearest frame among every timestamped row
+    (session.run_frame_ms), as in cbm-direction, and count only when that
+    frame is in a run of the key's direction."""
+    t = cluster.spike_times_ms
+    t = t[(t >= session.run_frame_ms[0]) & (t <= session.run_frame_ms[-1])]
+    idx = place_field.align_spikes_indices(t, session.run_frame_ms)
+    spike_dir = session.run_direction[idx]
+    for key in (0, direction.PLUS, direction.MINUS):
+        mask = (spike_dir != 0) if key == 0 else (spike_dir == key)
+        sx, sy = session.run_x[idx[mask]], session.run_y[idx[mask]]
+        cluster.dir_spike_x[key], cluster.dir_spike_y[key] = sx, sy
+        rate_map, _ = place_field.compute_rate_map(
+            sx, sy, session.direction_stats[key].occupancy_time,
+            session.x_edges, session.y_edges, config.MIN_OCCUPANCY_S)
+        cluster.dir_rate_maps[key] = rate_map
+        cluster.dir_rate_maps_upsampled[key] = place_field.upsample_rate_map(
+            rate_map, factor=config.UPSAMPLE_FACTOR)
 
 
 def _behavior_maps(cluster, session, spike_x, spike_y, spike_epoch, spike_hmm):
