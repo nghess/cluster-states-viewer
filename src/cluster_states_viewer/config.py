@@ -122,6 +122,14 @@ STATS_SUFFIX = '-stats'
 SSI_FILE = 'ssi.csv'
 SSI_COLUMN = 'ssi_noports'
 
+# Units flagged as a common signal are left out (decided Dec 8, 2026, for
+# every cbm analysis): cbm-qc's <data_root>/<region><STATS_SUFFIX>/<animal>/
+# <session>/<FLAG_FILE>, rows whose 'flag' is True (wire_r >= 0.95 and
+# all_evenness >= 0.6). As cbmcore's load_units, a flag counts only while the
+# cluster's spike count still matches the table's n_spikes; otherwise the
+# unit is kept and the status bar says the flags are out of date.
+FLAG_FILE = 'common_signal.csv'
+
 # colorcet colormap used for rate-map panels (see colorcet.com for the full
 # list of names, e.g. 'fire', 'bmy', 'kbc').
 RATE_MAP_CMAP = 'fire'

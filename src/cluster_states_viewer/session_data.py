@@ -193,6 +193,22 @@ def _load_ssi_lookup(events_path: Path, animal: str, session: str) -> dict:
     return lookup
 
 
+def _load_flags(region_dir: Path, region_key: str) -> dict:
+    """{cluster_id: n_spikes} of the units cbm-qc flags as a common signal
+    in this region's common_signal.csv ({} without the file or its 'flag'
+    column), as cbmcore.units.flagged_units. region_dir is
+    <data_root>/<region>-ks/<animal>/<session>."""
+    path = (region_dir.parents[2] / f'{region_key}{config.STATS_SUFFIX}'
+            / region_dir.parent.name / region_dir.name / config.FLAG_FILE)
+    if not path.exists():
+        return {}
+    df = pd.read_csv(path)
+    if 'flag' not in df.columns:
+        return {}
+    df = df[df['flag'].isin([True, 'True'])]
+    return dict(zip(df['unit_id'].astype(int), df['n_spikes'].astype(int)))
+
+
 def _has_phy_curation_file(region_dir: Path) -> bool:
     """cluster_info.tsv is only written once a session has been manually
     opened in phy - its absence means the region's cluster labels are
@@ -301,11 +317,24 @@ class ClusterSessionData:
         # surfaced as a flag in the UI.
         self.uncurated_regions: list[str] = []
 
+        # Units flagged as a common signal are left out (config.FLAG_FILE):
+        # flagged holds the (region, cluster_id) left out, stale_flags those
+        # kept because their spike count no longer matches the flag table.
         self.clusters: list[ClusterInfo] = []
+        self.flagged: list[tuple[str, int]] = []
+        self.stale_flags: list[tuple[str, int]] = []
         for key, region_dir in (('hc', hc_dir), ('ob', ob_dir)):
             if region_dir is None:
                 continue
-            self.clusters += load_region_clusters(region_dir, key)
+            flags = _load_flags(region_dir, key)
+            for c in load_region_clusters(region_dir, key):
+                if c.cluster_id not in flags:
+                    self.clusters.append(c)
+                elif flags[c.cluster_id] == c.n_spikes:
+                    self.flagged.append((key, c.cluster_id))
+                else:
+                    self.stale_flags.append((key, c.cluster_id))
+                    self.clusters.append(c)
             if not _has_phy_curation_file(region_dir):
                 self.uncurated_regions.append(key)
 

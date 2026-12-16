@@ -185,14 +185,20 @@ class MainWindow(QMainWindow):
         self.session = ClusterSessionData(animal, session_name, events_path, hc_dir, ob_dir)
 
         self._region_warning = ""
+        if self.session.stale_flags:
+            stale = ', '.join(f"{r.upper()} cl{c}" for r, c in self.session.stale_flags)
+            self._region_warning += (f"  [common-signal flags out of date for {stale}, kept - "
+                                     f"rerun cbm-qc's common_signal.py]")
+            self.status_label.setStyleSheet("color: orange;")
         if self.session.uncurated_regions:
             regions = ', '.join(r.upper() for r in self.session.uncurated_regions)
-            self._region_warning = (f"  [no phy curation for {regions} - "
+            self._region_warning += (f"  [no phy curation for {regions} - "
                                      f"labels are Kilosort's automatic KSLabel only]")
             self.status_label.setStyleSheet("color: orange;")
 
         if not self.session.clusters:
-            self.status_label.setText("No good/mua clusters found for this session." + self._region_warning)
+            self.status_label.setText(f"No good/mua clusters found for this session{self._flag_note()}."
+                                      + self._region_warning)
             self.load_button.setEnabled(True)
             return
 
@@ -203,11 +209,15 @@ class MainWindow(QMainWindow):
         self.worker.finished_ok.connect(self._on_worker_finished)
         self.worker.start()
 
+    def _flag_note(self) -> str:
+        n = len(self.session.flagged) if self.session is not None else 0
+        return f" ({n} flagged as a common signal left out)" if n else ""
+
     def _on_worker_progress(self, done: int, total: int):
         self.status_label.setText(f"Computing place fields... ({done}/{total})" + self._region_warning)
 
     def _on_worker_finished(self, clusters):
-        self.status_label.setText(f"{len(clusters)} clusters loaded." + self._region_warning)
+        self.status_label.setText(f"{len(clusters)} clusters loaded{self._flag_note()}." + self._region_warning)
         self.load_button.setEnabled(True)
         self._populate_cluster_table(clusters)
 
@@ -242,7 +252,7 @@ class MainWindow(QMainWindow):
         key = self.cluster_table.item(row, 0).data(Qt.UserRole)
         cluster = self._cluster_by_key.get(key)
         if cluster is not None:
-            title = (f"{self.session.animal} {self.session.session}  |  "
+            title = (f"{self.session.animal}-{self.session.session}  |  "
                      f"Cluster {cluster.cluster_id} ({cluster.region.upper()})")
             self.flip_state_plot.set_cluster(self.session, cluster, title=title)
             self.epoch_plot.set_cluster(self.session, cluster, title=title)

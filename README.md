@@ -35,7 +35,12 @@ in `src/cluster_states_viewer/config.py`.
 - On Load, every `good`/`mua` cluster (per phy's `group` label, falling
   back to Kilosort's automatic `KSLabel` for clusters nobody's manually
   reviewed; `noise` is always excluded) from both regions has its place
-  field computed on a background thread.
+  field computed on a background thread. Units cbm-qc flags as a common
+  signal are left out (decided Dec 8, 2026, for every cbm analysis): the
+  rows flagged in `<DATA_ROOT>/<region>-stats/<animal>/<session>/common_signal.csv`,
+  as `cbmcore.load_units` does, and only while the cluster's spike count
+  still matches the table's (otherwise it is kept and the status bar says
+  the flags are out of date). The status bar gives the number left out.
 - A sortable table (Cluster, Region, Label, Channel, N Spikes, SI) - click a
   row, or use the up/down arrow keys once a row is selected, to plot that
   cluster. SI is the Skaggs spatial information (bits/spike) of the
